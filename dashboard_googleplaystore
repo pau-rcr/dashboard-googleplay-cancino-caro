@@ -1,0 +1,80 @@
+import pandas as pd
+from dash import Dash, dcc, html, Input, Output
+import plotly.express as px
+
+df = pd.read_csv("googleplaystore_ml_ready.csv")
+
+category_cols = [c for c in df.columns if c.startswith("Category_")]
+type_cols = [c for c in df.columns if c.startswith("Type_")]
+
+def get_category(row):
+    active = [c.replace("Category_", "") for c in category_cols if row[c] == 1]
+    return active[0] if active else "Unknown"
+
+def get_type(row):
+    if "Type_Paid" in df.columns and row["Type_Paid"] == 1:
+        return "Paid"
+    if "Type_Unknown" in df.columns and row["Type_Unknown"] == 1:
+        return "Unknown"
+    return "Free"
+
+df["Category"] = df.apply(get_category, axis=1)
+df["AppType"] = df.apply(get_type, axis=1)
+
+app = Dash(__name__)
+
+app.layout = html.Div([
+    html.H1("Dashboard Google Play Store"),
+    
+    dcc.Dropdown(
+        options=[{"label": c, "value": c} for c in sorted(df["Category"].unique())],
+        value=None,
+        id="category_filter",
+        placeholder="Filtra por categoría"
+    ),
+
+    dcc.Graph(id="bar_rating"),
+    dcc.Graph(id="scatter_reviews_installs"),
+    dcc.Graph(id="hist_rating")
+])
+
+@app.callback(
+    Output("bar_rating", "figure"),
+    Output("scatter_reviews_installs", "figure"),
+    Output("hist_rating", "figure"),
+    Input("category_filter", "value")
+)
+def update_graphs(category):
+    dff = df.copy()
+    if category:
+        dff = dff[dff["Category"] == category]
+
+    rating_cat = dff.groupby("Category", as_index=False)["Rating"].mean().sort_values("Rating", ascending=False)
+
+    fig1 = px.bar(
+        rating_cat.head(10),
+        x="Category",
+        y="Rating",
+        title="Top 10 categorías por rating promedio"
+    )
+
+    fig2 = px.scatter(
+        dff,
+        x="Reviews",
+        y="Installs",
+        color="Category",
+        hover_data=["App", "AppType"],
+        title="Reviews vs Installs"
+    )
+
+    fig3 = px.histogram(
+        dff,
+        x="Rating",
+        nbins=30,
+        title="Distribución del rating"
+    )
+
+    return fig1, fig2, fig3
+
+if __name__ == "__main__":
+    app.run(debug=True)
